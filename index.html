@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PalimpsestoIA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#000; color:#fff; overflow:hidden; width:100vw; height:100vh; font-family:'Inter',sans-serif; }
+#viewer { position:fixed; inset:0; }
+canvas { display:block; width:100%; height:100%; }
+
+/* ── LOADING ── */
+#loading {
+  position:fixed; inset:0; background:#000;
+  display:flex; align-items:center; justify-content:center;
+  z-index:1000; font-size:0.7rem; letter-spacing:0.2em;
+  color:rgba(255,255,255,0.4); text-transform:uppercase;
+  font-family:'Inter',sans-serif; transition:opacity 0.8s;
+}
+
+/* ── TITULO GLITCH ── */
+#titulo-glitch {
+  font-size: clamp(2.5rem, 7vw, 6rem);
+  font-family: 'Inter', sans-serif; font-weight: 900;
+  color: #111; position: relative;
+  user-select: none; letter-spacing: -0.02em; text-align: center;
+}
+#titulo-glitch::before, #titulo-glitch::after {
+  content: attr(data-text); position: absolute;
+  top: 0; left: 0; width: 100%; font-family: inherit; font-weight: 900;
+}
+#titulo-glitch::before {
+  color: #0aa; animation: glitch1 2.5s infinite;
+  clip-path: polygon(0 20%, 100% 20%, 100% 40%, 0 40%);
+}
+#titulo-glitch::after {
+  color: #a0a; animation: glitch2 2.5s infinite;
+  clip-path: polygon(0 60%, 100% 60%, 100% 80%, 0 80%);
+}
+@keyframes glitch1 {
+  0%,85%  { transform:translate(0); opacity:0; }
+  86%     { transform:translate(-5px,1px); font-family:'Arial',sans-serif; opacity:1; }
+  88%     { transform:translate(5px,-2px); font-family:'Courier New',monospace; opacity:1; }
+  90%     { transform:translate(-3px,2px); font-family:'Impact',sans-serif; opacity:1; }
+  92%     { transform:translate(4px,-1px); opacity:0.8; }
+  94%     { transform:translate(-2px,3px); opacity:1; }
+  96%     { transform:translate(3px,-2px); opacity:0.6; }
+  100%    { transform:translate(0); opacity:0; }
+}
+@keyframes glitch2 {
+  0%,87%  { transform:translate(0); opacity:0; }
+  88%     { transform:translate(4px,2px); font-family:'Times New Roman',serif; opacity:1; }
+  90%     { transform:translate(-4px,-1px); font-family:'Helvetica',sans-serif; opacity:1; }
+  92%     { transform:translate(3px,1px); opacity:0.7; }
+  94%     { transform:translate(-2px,2px); opacity:1; }
+  96%     { transform:translate(2px,-3px); opacity:0.5; }
+  100%    { transform:translate(0); opacity:0; }
+}
+
+/* ── OVERLAY INICIO ── */
+#overlay-inicio {
+  position:fixed; inset:0;
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  z-index:100; gap:2.5rem; pointer-events:none;
+}
+.inicio-panel {
+  display:flex; flex-direction:column;
+  align-items:center; gap:2.5rem; pointer-events:auto;
+}
+.menu-botones { display:flex; gap:1.4rem; flex-wrap:wrap; justify-content:center; }
+
+/* Botones inicio — rombo sin fondo, solo borde gris */
+.btn-rombo {
+  position:relative; width:70px; height:70px;
+  cursor:pointer; display:flex;
+  align-items:center; justify-content:center;
+  transition:transform 0.2s;
+}
+.btn-rombo:hover { transform:scale(1.1); }
+.btn-rombo .rombo-bg {
+  position:absolute; inset:8px; background:transparent;
+  border: 1.5px solid rgba(80,80,80,0.65); transform:rotate(45deg);
+  transition: border-color 0.2s;
+}
+.btn-rombo:hover .rombo-bg { border-color: rgba(40,40,40,0.9); }
+.btn-rombo .btn-icon {
+  position:relative; font-size:1.3rem; z-index:1; color:#444;
+}
+
+/* ── HINT ── */
+#hint {
+  position:fixed; bottom:5.5rem; left:50%; transform:translateX(-50%);
+  font-size:0.55rem; letter-spacing:0.15em;
+  color:rgba(80,80,80,0.75); text-transform:uppercase;
+  z-index:30; pointer-events:none; transition:opacity 1.5s;
+  white-space:nowrap; font-family:'Inter',sans-serif;
+}
+
+/* ── NAV INFERIOR — sin fondo rectangular, solo rombos flotantes ── */
+#nav-bar {
+  position:fixed; bottom:1.5rem; left:50%; transform:translateX(-50%);
+  display:none; gap:0.5rem; z-index:50; align-items:center;
+}
+.nav-btn {
+  position:relative; width:52px; height:52px;
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  transition:transform 0.2s, opacity 0.2s;
+}
+.nav-btn.locked { opacity:0.2; cursor:not-allowed; pointer-events:none; }
+.nav-btn.hidden-nav { display:none; }
+.nav-btn:not(.locked):hover { transform:scale(1.12); }
+
+/* Separador visual entre niveles */
+.nav-sep {
+  width:1px; height:28px;
+  background: rgba(255,255,255,0.2);
+  margin:0 0.2rem;
+}
+
+/* Rombo de cada botón nav */
+.nav-btn .rombo-bg {
+  position:absolute; inset:4px;
+  background: rgba(0,0,0,0.75);
+  border: 1.5px solid rgba(255,255,255,0.3);
+  transform:rotate(45deg);
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+}
+.nav-btn.active .rombo-bg {
+  background: rgba(255,255,255,0.18);
+  border-color: #fff;
+  box-shadow: 0 0 16px rgba(255,255,255,0.4);
+}
+.nav-btn.completed .rombo-bg {
+  border-color: rgba(255,200,80,0.9);
+  background: rgba(255,200,80,0.08);
+}
+.nav-btn.completed .nav-icon { color: rgba(255,200,80,0.95) !important; }
+.nav-btn .nav-icon {
+  position:relative; font-size:0.95rem; z-index:1;
+  color:#fff; transition:color 0.3s;
+}
+
+/* ── PANEL LATERAL ── */
+#panel-texto {
+  position:fixed; right:0; top:0; bottom:0; width:300px;
+  display:none; flex-direction:column;
+  justify-content:center; padding:2rem 1.5rem;
+  z-index:40; pointer-events:none;
+}
+.frame-novela {
+  border: 1.5px solid rgba(255,255,255,0.7);
+  padding:1.4rem 1.6rem; background:rgba(0,0,0,0.88);
+  position:relative; opacity:0; transform:translateY(16px);
+  transition: opacity 0.7s ease, transform 0.7s ease;
+  pointer-events:auto; box-shadow: 0 0 30px rgba(0,0,0,0.9);
+}
+.frame-novela.visible { opacity:1; transform:translateY(0); }
+.frame-novela::before {
+  content:''; position:absolute; top:-5px; left:-5px;
+  width:14px; height:14px; border-top:2px solid #fff; border-left:2px solid #fff;
+}
+.frame-novela::after {
+  content:''; position:absolute; bottom:-5px; right:-5px;
+  width:14px; height:14px; border-bottom:2px solid #fff; border-right:2px solid #fff;
+}
+.frame-titulo {
+  font-size:0.55rem; letter-spacing:0.25em; text-transform:uppercase;
+  color:rgba(255,255,255,0.4); margin-bottom:0.9rem;
+  font-family:'Inter',sans-serif; font-weight:700;
+}
+.frame-texto {
+  font-size:0.88rem; line-height:1.85;
+  color:rgba(255,255,255,0.95); font-family:'Inter',sans-serif; font-weight:400;
+}
+
+/* ── BTN COMPLETAR ── */
+#btn-completar {
+  position:fixed; bottom:1.5rem; right:1.5rem; z-index:60;
+  display:none; cursor:pointer; align-items:center; justify-content:center;
+}
+#btn-completar .rombo-wrap {
+  position:relative; width:72px; height:72px;
+  display:flex; align-items:center; justify-content:center;
+}
+#btn-completar .rombo-bg {
+  position:absolute; inset:0; background:rgba(0,0,0,0.85);
+  border:2px solid rgba(255,255,255,0.9); transform:rotate(45deg);
+  box-shadow:0 0 20px rgba(255,255,255,0.3); transition:background 0.2s;
+}
+#btn-completar:hover .rombo-bg {
+  background:rgba(255,255,255,0.2); box-shadow:0 0 30px rgba(255,255,255,0.5);
+}
+#btn-completar .rombo-icon {
+  position:relative; font-size:1.3rem; z-index:1; color:#fff;
+}
+
+/* ── MODAL ── */
+#modal {
+  position:fixed; inset:0; background:rgba(0,0,0,0.9);
+  z-index:200; display:none; align-items:center; justify-content:center;
+}
+.modal-caja {
+  border:1.5px solid rgba(255,255,255,0.5);
+  padding:2.5rem; max-width:560px; width:92%;
+  position:relative; background:rgba(0,0,0,0.97);
+  box-shadow:0 0 40px rgba(0,0,0,1);
+}
+.modal-caja::before {
+  content:''; position:absolute; top:-6px; left:-6px;
+  width:18px; height:18px; border-top:2px solid #fff; border-left:2px solid #fff;
+}
+.modal-caja::after {
+  content:''; position:absolute; bottom:-6px; right:-6px;
+  width:18px; height:18px; border-bottom:2px solid #fff; border-right:2px solid #fff;
+}
+.modal-titulo {
+  font-size:0.6rem; letter-spacing:0.25em; text-transform:uppercase;
+  color:rgba(255,255,255,0.4); margin-bottom:1.4rem; font-family:'Inter',sans-serif;
+}
+.modal-contenido {
+  font-family:'Inter',sans-serif; font-size:0.88rem;
+  line-height:1.9; color:rgba(255,255,255,0.85);
+}
+.modal-contenido p { margin-bottom:0.9rem; }
+.modal-contenido .creditos-bloque { text-align:center; line-height:2.2; }
+.modal-close {
+  position:absolute; top:1rem; right:1rem;
+  cursor:pointer; background:none; border:none;
+  color:rgba(255,255,255,0.4); font-family:'Inter',sans-serif;
+  font-size:0.65rem; letter-spacing:0.1em;
+}
+.modal-close:hover { color:#fff; }
+
+/* ── NOTIF ── */
+#notif {
+  position:fixed; top:1.5rem; left:50%; transform:translateX(-50%);
+  background:rgba(0,0,0,0.85); border:1px solid rgba(255,200,80,0.5);
+  padding:0.6rem 1.4rem; font-size:0.6rem; letter-spacing:0.15em;
+  text-transform:uppercase; color:rgba(255,200,80,0.9);
+  z-index:80; display:none; font-family:'Inter',sans-serif;
+}
+
+@keyframes fadeInDown {
+  from { opacity:0; transform:translateX(-50%) translateY(-10px); }
+  to   { opacity:1; transform:translateX(-50%) translateY(0); }
+}
+</style>
+</head>
+<body>
+
+<div id="loading">Cargando experiencia...</div>
+<div id="viewer"><canvas id="canvas360"></canvas></div>
+
+<!-- INICIO -->
+<div id="overlay-inicio">
+  <div class="inicio-panel">
+    <div id="titulo-glitch" data-text="PalimpsestoIA">PalimpsestoIA</div>
+    <div class="menu-botones">
+      <!-- Íconos de inicio únicos: play, info, person -->
+      <div class="btn-rombo" onclick="iniciarExperiencia()" title="Iniciar">
+        <div class="rombo-bg"></div>
+        <div class="btn-icon">▷</div>
+      </div>
+      <div class="btn-rombo" onclick="abrirModal('instrucciones')" title="Instrucciones">
+        <div class="rombo-bg"></div>
+        <div class="btn-icon">⊞</div>
+      </div>
+      <div class="btn-rombo" onclick="abrirModal('creditos')" title="Créditos">
+        <div class="rombo-bg"></div>
+        <div class="btn-icon">⊘</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PANEL TEXTO -->
+<div id="panel-texto">
+  <div class="frame-novela" id="frame-narrativo">
+    <div class="frame-titulo" id="frame-titulo-label"></div>
+    <div class="frame-texto" id="frame-texto-contenido"></div>
+  </div>
+</div>
+
+<!-- NAV — se construye dinámicamente con separadores por nivel -->
+<div id="nav-bar"></div>
+
+<!-- BTN COMPLETAR -->
+<div id="btn-completar" onclick="completarEscena()">
+  <div class="rombo-wrap">
+    <div class="rombo-bg"></div>
+    <div class="rombo-icon" id="btn-completar-icon">◈</div>
+  </div>
+</div>
+
+<!-- HINT -->
+<div id="hint">arrastra para explorar · rombos para navegar</div>
+
+<!-- NOTIF -->
+<div id="notif"></div>
+
+<!-- MODAL -->
+<div id="modal" onclick="cerrarModal(event)">
+  <div class="modal-caja">
+    <button class="modal-close" onclick="cerrarModal()">[ cerrar ]</button>
+    <div class="modal-titulo" id="modal-titulo"></div>
+    <div class="modal-contenido" id="modal-contenido"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ── ESCENAS ──
+const ESCENAS = {
+  PALIMPSESTO_IA: { id:'PALIMPSESTO_IA', img:'imgs/PALIMPSESTO_IA.png', texto:null, esInicio:true },
+  INTRODUCCION: {
+    id:'INTRODUCCION', img:'imgs/INTRODUCCION.png', titulo:'Introducción',
+    texto:'Ha pasado el tiempo. Hay cosas que no recuerdo, pero sé con certeza que antes era diferente: más húmedo, más oscuro, más vivo.\n\nAún estoy aquí. Espero, como siempre he esperado, que algo llegue hasta mí. Un fragmento. Una raíz. Cualquier señal de que el mundo sigue moviéndose.\n\nPuedo ver ahora con claridad los hilos que lo rompieron todo. Quiero que los veas tú también.',
+    nivel:1
+  },
+  AMBIENTE: {
+    id:'AMBIENTE', img:'imgs/AMBIENTE.png', titulo:'Ambiente',
+    texto:'Usaron el agua para saciar una máquina sedienta. Excavaron la tierra para darle cuerpo, y la tierra cedió.\n\nSiempre estaba recomponiéndose, reconstruyéndose a toda prisa. Pedía sin hablar. Tomaba sin preguntar.\n\nYo lo sentí desde abajo: el peso, el calor, la vibración. El suelo ya no era el mismo.',
+    nivel:2, grupo:'capa2'
+  },
+  VIGILANCIA: {
+    id:'VIGILANCIA', img:'imgs/VIGILANCIA.png', titulo:'Vigilancia',
+    texto:'Sus ojos se posaban sobre cada rincón, cada rostro, cada sombra. No dormía.\n\nDiseccionaba: quién, qué, para qué. Todo quedaba registrado, catalogado, archivado en algún lugar sin nombre.\n\nYo también fui observado. Pero lo que me registraron nunca fue lo que soy.',
+    nivel:2, grupo:'capa2'
+  },
+  SIMBOLOS: {
+    id:'SIMBOLOS', img:'imgs/SIMBOLOS.png', titulo:'Símbolos',
+    texto:'Había un rostro en la pantalla. Siempre el mismo, más grande que todos los demás.\n\nHomogeneizó las formas de pensar. Borró los nombres que no cabían en su sistema, las palabras que no tenían traducción, las memorias que no servían.\n\nCuando callaron las últimas voces distintas, el silencio se volvió ensordecedor.',
+    nivel:2, grupo:'capa2'
+  },
+  TESCREAL: {
+    id:'TESCREAL', img:'imgs/TESCREAL.png', titulo:'TESCREAL',
+    texto:'Anunció que el cuerpo era prescindible. Que la mente podía replicarse, expandirse, perpetuarse entre las estrellas.\n\nSe fue. O eso creyó.\n\nLo que dejó atrás fue tierra quemada, cuerpos sin destino, y un silencio que yo tuve que aprender a habitar.',
+    nivel:2, grupo:'capa2'
+  },
+  SF_CONVIVENCIALIDAD: {
+    id:'SF_CONVIVENCIALIDAD', img:'imgs/SF_CONVIVENCIALIDAD.png', titulo:'SF y Convivencialidad',
+    texto:'No sé si lo que viene a continuación son recuerdos o visiones. Quizás ambos. Quizás ninguno.\n\nEn este punto, el tiempo se dobla sobre sí mismo. Lo que fue y lo que podría ser coexisten sin cancelarse.\n\nTe pido que mires sin juzgar. Que habites cada imagen como si fuera posible.',
+    requiere:['AMBIENTE','VIGILANCIA','SIMBOLOS','TESCREAL'], nivel:3
+  },
+  HIBRIDACION: {
+    id:'HIBRIDACION', img:'imgs/HIBRIDACION.png', titulo:'Hibridación',
+    texto:'Vi cómo la tecnología dejó de ser un amo y se convirtió en herramienta. Manos que cultivaban y también programaban. Cuerpos que no eligieron entre lo orgánico y lo digital.\n\nEl cíborg no era un monstruo. Era alguien que había aprendido a vivir en el borde sin caerse.',
+    nivel:4, grupo:'capa4'
+  },
+  ONTOLOGIAS: {
+    id:'ONTOLOGIAS', img:'imgs/ONTOLOGIAS.png', titulo:'Ontologías',
+    texto:'Aquí crecen formas de vida que no tienen nombre en ningún idioma que yo conozca.\n\nNo se trata de tolerarse. Se trata de reconocer que el otro tiene raíces tan profundas como las tuyas, y que el suelo es de ambos.\n\nEso aprendí bajo tierra: que coexistir no es ceder. Es expandirse de otra manera.',
+    nivel:4, grupo:'capa4'
+  },
+  ATEMPORALIDADES: {
+    id:'ATEMPORALIDADES', img:'imgs/ATEMPORALIDADES.png', titulo:'Atemporalidades',
+    texto:'El tiempo que me enseñaron era una línea. Un vector. Causa y consecuencia, principio y fin.\n\nPero yo no funciono así. Crezco en espiral. Vuelvo al mismo punto desde otro ángulo. Lo que murió aquí alimenta lo que nace allá.\n\nEl reloj nunca supo contar lo que yo cuento.',
+    nivel:4, grupo:'capa4'
+  },
+  HONGO: {
+    id:'HONGO', img:'imgs/HONGO.png', titulo:'— —',
+    texto:'Soy el hongo.\n\nHe estado hablando desde el principio. Lo que recuerdas, lo que sentiste en cada escena, pasó por mí antes de llegar a ti.\n\nNo soy un final. Soy la red que conecta lo que parecía separado: el agua extraída, el ojo que todo lo ve, el silencio después del símbolo, el cuerpo que quedó.\n\nLa vida no termina. Se transforma en aquello que la tierra todavía necesita.',
+    requiere:['HIBRIDACION','ONTOLOGIAS','ATEMPORALIDADES'], esFinal:true, nivel:5
+  },
+};
+
+const CAPA2 = ['AMBIENTE','VIGILANCIA','SIMBOLOS','TESCREAL'];
+const CAPA4 = ['HIBRIDACION','ONTOLOGIAS','ATEMPORALIDADES'];
+
+// Íconos únicos por nivel — con separadores entre grupos
+const NAV_ORDEN = [
+  { id:'INTRODUCCION',        icon:'◉' },
+  { sep:true },
+  { id:'AMBIENTE',            icon:'◎' },
+  { id:'VIGILANCIA',          icon:'◈' },
+  { id:'SIMBOLOS',            icon:'◇' },
+  { id:'TESCREAL',            icon:'◆' },
+  { sep:true },
+  { id:'SF_CONVIVENCIALIDAD', icon:'⬡' },
+  { sep:true },
+  { id:'HIBRIDACION',         icon:'⌘', capaSF:true },
+  { id:'ONTOLOGIAS',          icon:'⊕', capaSF:true },
+  { id:'ATEMPORALIDADES',     icon:'⊗', capaSF:true },
+  { sep:true },
+  { id:'HONGO',               icon:'⍟', capaSF:true },
+];
+
+const estado = {
+  escenaActual: 'PALIMPSESTO_IA',
+  completadas: new Set(),
+  enExperiencia: false,
+  textoMostrado: false,
+  sfDesbloqueada: false,
+  hongoDesbloqueado: false,
+};
+
+// ── MODALES ──
+const MODALES = {
+  instrucciones: {
+    titulo:'// Instrucciones',
+    html:`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.9rem 1.4rem;font-size:0.72rem;line-height:1.65;">
+      <p><span style="font-size:0.95rem;">▷</span><br><strong>Iniciar</strong><br>Pulsa el ícono de inicio en el menú principal para comenzar la experiencia.</p>
+      <p><span style="font-size:0.95rem;">◈</span><br><strong>Explorar</strong><br>Arrastra o desliza para mirar en 360°. La imagen te rodea por completo.</p>
+      <p><span style="font-size:0.95rem;">◉</span><br><strong>Leer</strong><br>Al explorar aparece un panel con el texto. Las palabras emergen progresivamente.</p>
+      <p><span style="font-size:0.95rem;">◈</span><br><strong>Marcar</strong><br>Pulsa ◈ abajo a la derecha al terminar cada escena. Los íconos visitados se iluminan en ámbar.</p>
+      <p><span style="font-size:0.95rem;">◉ ◎ ◈ ◇ ◆</span><br><strong>Primer nivel</strong><br>Introducción + Ambiente, Vigilancia, Símbolos y TESCREAL. Recórrelas en cualquier orden.</p>
+      <p><span style="font-size:0.95rem;">⬡</span><br><strong>SF y Convivencialidad</strong><br>Se desbloquea al completar las cuatro escenas del primer nivel. Es el umbral.</p>
+      <p><span style="font-size:0.95rem;">⌘ ⊕ ⊗</span><br><strong>Segundo nivel</strong><br>Hibridación, Ontologías y Atemporalidades. Accesibles desde SF. Recórrelas libremente.</p>
+      <p><span style="font-size:0.95rem;">⍟</span><br><strong>Escena final</strong><br>Se desbloquea al completar el segundo nivel. Cierra el relato de la experiencia.</p>
+      <p><span style="font-size:0.95rem;">⟳</span><br><strong>Volver al inicio</strong><br>Desde la escena final puedes regresar al menú principal y recorrer la experiencia de nuevo.</p>
+    </div>`
+  },
+  creditos: {
+    titulo:'// Créditos',
+    html:`<div class="creditos-bloque">
+      <p>Héctor Adolfo Bernal Sandoval</p>
+      <p>Seminario de Área<br>Semillero de Inmersión</p>
+      <p>Doctorado en Comunicación,<br>Lenguajes e Información</p>
+      <p>Pontificia Universidad Javeriana</p>
+      <p>2026</p>
+    </div>`
+  }
+};
+
+function abrirModal(tipo) {
+  const d = MODALES[tipo];
+  document.getElementById('modal-titulo').textContent = d.titulo;
+  document.getElementById('modal-contenido').innerHTML = d.html;
+  document.getElementById('modal').style.display = 'flex';
+}
+function cerrarModal(e) {
+  if (!e || e.target===document.getElementById('modal') || e.currentTarget.classList.contains('modal-close')) {
+    document.getElementById('modal').style.display = 'none';
+  }
+}
+
+// ── THREE.JS ──
+let scene, camera, renderer, sphere;
+let isDragging=false, prevX=0, prevY=0;
+let lon=0, lat=0, targetLon=0, targetLat=0;
+let texturaCache={};
+let typewriterTimer=null, textoTimer=null, btnTimer=null;
+
+function initThree() {
+  const canvas = document.getElementById('canvas360');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+  camera.position.set(0,0,0.01);
+  const geo = new THREE.SphereGeometry(500,64,32);
+  sphere = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:0x111111, side:THREE.BackSide}));
+  scene.add(sphere);
+
+  canvas.addEventListener('mousedown', e=>{ isDragging=true; prevX=e.clientX; prevY=e.clientY; });
+  window.addEventListener('mousemove', e=>{
+    if(!isDragging) return;
+    targetLon -= (e.clientX-prevX)*0.15;
+    targetLat += (e.clientY-prevY)*0.1;
+    targetLat = Math.max(-85,Math.min(85,targetLat));
+    prevX=e.clientX; prevY=e.clientY; onExplora();
+  });
+  window.addEventListener('mouseup', ()=>isDragging=false);
+
+  let t0=null;
+  canvas.addEventListener('touchstart', e=>{ t0=e.touches[0]; isDragging=true; },{passive:true});
+  canvas.addEventListener('touchmove', e=>{
+    if(!isDragging||!t0) return;
+    targetLon -= (e.touches[0].clientX-t0.clientX)*0.15;
+    targetLat += (e.touches[0].clientY-t0.clientY)*0.1;
+    targetLat = Math.max(-85,Math.min(85,targetLat));
+    t0=e.touches[0]; onExplora();
+  },{passive:true});
+  canvas.addEventListener('touchend', ()=>{ isDragging=false; t0=null; });
+
+  window.addEventListener('resize', ()=>{
+    renderer.setSize(window.innerWidth,window.innerHeight);
+    camera.aspect=window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+  });
+  animate();
+}
+
+function onExplora() {
+  if(!estado.textoMostrado && estado.enExperiencia) mostrarTexto();
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  lon += (targetLon-lon)*0.07;
+  lat += (targetLat-lat)*0.07;
+  const phi = THREE.MathUtils.degToRad(90-lat);
+  const theta = THREE.MathUtils.degToRad(lon);
+  camera.lookAt(500*Math.sin(phi)*Math.cos(theta), 500*Math.cos(phi), 500*Math.sin(phi)*Math.sin(theta));
+  renderer.render(scene,camera);
+}
+
+function cargarTextura(imgPath, cb) {
+  if(texturaCache[imgPath]){ cb(texturaCache[imgPath]); return; }
+  new THREE.TextureLoader().load(imgPath, tex=>{
+    tex.minFilter=THREE.LinearFilter; tex.magFilter=THREE.LinearFilter;
+    texturaCache[imgPath]=tex; cb(tex);
+  });
+}
+
+function irAEscena(id) {
+  const esc=ESCENAS[id];
+  if(!esc) return;
+  if(esc.requiere && esc.requiere.some(r=>!estado.completadas.has(r))) return;
+  estado.escenaActual=id; estado.textoMostrado=false;
+  clearTimeout(textoTimer); clearTimeout(btnTimer); clearTimeout(typewriterTimer);
+  ocultarTexto(); ocultarBtnCompletar();
+  cargarTextura(esc.img, tex=>{
+    sphere.material=new THREE.MeshBasicMaterial({map:tex, side:THREE.BackSide});
+    sphere.material.needsUpdate=true;
+  });
+  actualizarNav();
+  if(esc.texto){
+    document.getElementById('frame-titulo-label').textContent=esc.titulo||'';
+    document.getElementById('frame-texto-contenido').textContent='';
+    document.getElementById('panel-texto').style.display='flex';
+    textoTimer=setTimeout(()=>mostrarTexto(),3500);
+  } else {
+    document.getElementById('panel-texto').style.display='none';
+  }
+  if(id!=='PALIMPSESTO_IA') btnTimer=setTimeout(()=>mostrarBtnCompletar(id),10000);
+}
+
+function mostrarTexto() {
+  if(estado.textoMostrado) return;
+  estado.textoMostrado=true;
+  const esc=ESCENAS[estado.escenaActual];
+  if(!esc||!esc.texto) return;
+  const el=document.getElementById('frame-texto-contenido');
+  document.getElementById('frame-narrativo').classList.add('visible');
+  const texto=esc.texto; let i=0; el.textContent='';
+  function tick(){
+    if(i<texto.length){
+      el.textContent+=texto[i]; i++;
+      typewriterTimer=setTimeout(tick, texto[i-1]==='\n'?180:22);
+    }
+  }
+  tick();
+}
+
+function ocultarTexto(){ document.getElementById('frame-narrativo').classList.remove('visible'); }
+
+function mostrarBtnCompletar(id){
+  const esc=ESCENAS[id];
+  document.getElementById('btn-completar-icon').textContent=esc.esFinal?'⟳':'◈';
+  document.getElementById('btn-completar').style.display='flex';
+}
+function ocultarBtnCompletar(){ document.getElementById('btn-completar').style.display='none'; }
+
+function completarEscena(){
+  const id=estado.escenaActual; const esc=ESCENAS[id];
+  if(esc.esFinal){ volverInicio(); return; }
+  estado.completadas.add(id); actualizarNav(); ocultarBtnCompletar();
+  if(!estado.sfDesbloqueada && CAPA2.every(x=>estado.completadas.has(x))){
+    estado.sfDesbloqueada=true;
+    setTimeout(()=>{ mostrarNotif('⬡ SF y Convivencialidad desbloqueada'); actualizarNav(); },300);
+  }
+  const hongoReq=['SF_CONVIVENCIALIDAD','HIBRIDACION','ONTOLOGIAS','ATEMPORALIDADES'];
+  if(!estado.hongoDesbloqueado && hongoReq.every(x=>estado.completadas.has(x))){
+    estado.hongoDesbloqueado=true;
+    setTimeout(()=>{ mostrarNotif('⍟ La escena final ha emergido'); actualizarNav(); },300);
+  }
+}
+
+function mostrarNotif(txt){
+  const el=document.getElementById('notif');
+  el.textContent=txt; el.style.display='block';
+  el.style.animation='fadeInDown 0.4s ease';
+  setTimeout(()=>el.style.display='none',3500);
+}
+
+// ── NAV ──
+function construirNav(){
+  const nav=document.getElementById('nav-bar');
+  nav.innerHTML='';
+  NAV_ORDEN.forEach(item=>{
+    if(item.sep){
+      const sep=document.createElement('div');
+      sep.className='nav-sep'; nav.appendChild(sep); return;
+    }
+    const btn=document.createElement('div');
+    btn.className='nav-btn'; btn.dataset.nav=item.id;
+    if(item.capaSF) btn.classList.add('hidden-nav');
+    btn.innerHTML=`<div class="rombo-bg"></div><div class="nav-icon">${item.icon}</div>`;
+    btn.addEventListener('click',()=>{
+      if(!btn.classList.contains('locked')&&!btn.classList.contains('hidden-nav')) irAEscena(item.id);
+    });
+    nav.appendChild(btn);
+  });
+  actualizarNav();
+}
+
+function actualizarNav(){
+  // Mostrar/ocultar separadores según sfDesbloqueada
+  document.querySelectorAll('.nav-sep').forEach((sep,i)=>{
+    // Separadores 2 y 3 (índice 2,3) son los que rodean SF y capa4
+    if(i>=2) sep.style.display = estado.sfDesbloqueada ? '' : 'none';
+  });
+
+  document.querySelectorAll('.nav-btn').forEach(btn=>{
+    const id=btn.dataset.nav;
+    const esDeCAPASF=NAV_ORDEN.find(x=>x.id===id&&x.capaSF);
+    btn.classList.remove('active','locked','completed');
+    if(esDeCAPASF){
+      if(!estado.sfDesbloqueada){ btn.classList.add('hidden-nav'); return; }
+      else btn.classList.remove('hidden-nav');
+    }
+    if(id===estado.escenaActual) btn.classList.add('active');
+    if(estado.completadas.has(id)) btn.classList.add('completed');
+    if(id==='SF_CONVIVENCIALIDAD'&&!estado.sfDesbloqueada) btn.classList.add('locked');
+    else if(id==='HONGO'&&!estado.hongoDesbloqueado) btn.classList.add('locked');
+    else if(ESCENAS[id]&&ESCENAS[id].requiere){
+      if(ESCENAS[id].requiere.some(r=>!estado.completadas.has(r))) btn.classList.add('locked');
+    }
+  });
+}
+
+// ── FLUJO ──
+function iniciarExperiencia(){
+  document.getElementById('overlay-inicio').style.display='none';
+  document.getElementById('nav-bar').style.display='flex';
+  document.getElementById('hint').style.display='none';
+  estado.enExperiencia=true;
+  construirNav(); irAEscena('INTRODUCCION');
+}
+
+function volverInicio(){
+  document.getElementById('overlay-inicio').style.display='flex';
+  document.getElementById('nav-bar').style.display='none';
+  document.getElementById('panel-texto').style.display='none';
+  document.getElementById('hint').style.display='block';
+  ocultarBtnCompletar();
+  estado.enExperiencia=false; estado.sfDesbloqueada=false;
+  estado.hongoDesbloqueado=false; estado.completadas=new Set();
+  cargarTextura('imgs/PALIMPSESTO_IA.png',tex=>{
+    sphere.material=new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide});
+    sphere.material.needsUpdate=true;
+  });
+}
+
+function ocultarLoading(){
+  const el=document.getElementById('loading');
+  el.style.opacity='0'; setTimeout(()=>el.style.display='none',800);
+}
+
+window.addEventListener('load',()=>{
+  initThree();
+  cargarTextura('imgs/PALIMPSESTO_IA.png',tex=>{
+    sphere.material=new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide});
+    sphere.material.needsUpdate=true; ocultarLoading();
+  });
+});
+</script>
+</body>
+</html>
